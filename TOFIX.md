@@ -33,7 +33,8 @@ familiar with this codebase and include tests.
 | SEC1 | Release integrity verification (sign/checksum) | L | Publish + verify digests/signatures on release assets; the core defensive change (`RED-TEAM.md` §7) |
 | SEC2 | Default version pinning + explicit diffable updates | M | Default to installed ref; require user action w/ changelog to move versions |
 | SEC3 | Provenance score (stable signals) | M | Signals 1,2,4,6,7,8,10 from `docs/risk-scoring.md`; needs UI surface + "provenance ≠ safety" wording |
-| SEC4 | Provenance score (account/2FA signal) — **[PoC]** | M | Signal 5; needs GitHub API calls + validation it isn't gameable/noisy |
+| SEC4 | Identity-assurance signal (signed commits/attested releases) — **[PoC]** | M | Signal 5, reframed: MFA is not externally measurable and is going universal; measure signing instead |
+| SEC8 | Drop-in release-attestation Action for maintainers | M | Publish reusable workflow using keyless Sigstore/OIDC attestation; ~5 lines, no key mgmt; verified at download |
 | SEC5 | Score weight calibration — **[PoC]** | L | Label a good/bad corpus, tune weights; until done the number is indicative only |
 | SEC6 | Static-analysis scan at install — **[PoC]** | L | AST scanner (§3); must clear false-positive + false-confidence bar or be cut |
 | SEC7 | Tiered-trust UI (default/custom/source) | S | Visibly distinguish provenance tiers at install/update |
@@ -85,9 +86,23 @@ gate on `system.action`), never on the user's machine, and never inspect code.
 popularity, license, removed-list) and surface it at install and before update.
 **Must** carry the "provenance ≠ safety" framing (`docs/risk-scoring.md` §0).
 
-### SEC4. Provenance score — account/2FA signal — **[PoC]**
-Signal 5. Prototype whether maintainer account age / 2FA / org-ownership adds
-real signal without being gamed or noisy. Do not weight heavily until proven.
+### SEC4. Identity-assurance signal — **[PoC]**
+Signal 5, **reframed.** MFA status is not exposed by GitHub's public API for
+arbitrary users and is going universal under GitHub's mandate, so "does the
+maintainer have MFA" is neither measurable nor discriminating. Instead measure
+cryptographic assurance on the artifact: signed commits/tags
+(`verification.verified`) and signed/attested releases (SEC8). Display the low
+end as "Unsigned / low identity assurance" — never a pejorative about the person
+(`docs/risk-scoring.md` §1 notes). Prototype for false-positive/noise behaviour.
+
+### SEC8. Drop-in release-attestation Action — [design]
+The mechanism that lets owners earn SEC1/SEC4 with ~5 lines and **no key
+management**: a HACS-published reusable workflow / snippet using GitHub's
+keyless build-provenance attestation (Sigstore + OIDC). Owner adds it to their
+release workflow; HACS verifies the attestation at download. Owners who do
+nothing keep working and simply score lower — satisfies "no significant changes
+required." Also credit already-signed repos for free via `verification.verified`.
+See `docs/risk-scoring.md` §2a Tier B.
 
 ### SEC5. Score weight calibration — **[PoC]**
 Weights in `docs/risk-scoring.md` are uncalibrated. Requires a labelled corpus

@@ -49,7 +49,7 @@ unless marked otherwise.
 | 2 | Installs a tagged **release** vs. default-branch HEAD | release ↑ | 10 | repo data | [stable] |
 | 3 | Release asset is **signed / checksummed** and verified | verified ↑ | 25 | proposed (see `TOFIX.md` integrity item) | [PoC] |
 | 4 | Repo is in the **default store** vs. custom repo vs. custom source-list | default ↑ | 10 | `repositories.is_default` | [stable] |
-| 5 | Maintainer/org account age & 2FA & org-owned | older/2FA/org ↑ | 10 | GitHub API | [PoC] |
+| 5 | **Identity assurance**: signed commits/tags + signed/attested releases (see note) | signed ↑ | 10 | GitHub API `verification.verified` + attestation | [PoC] |
 | 6 | Maintenance recency (last commit / release age) | recent ↑ | 8 | repo data | [stable] |
 | 7 | Popularity (stars, forks, install count) | higher ↑ | 5 | store data | [stable] |
 | 8 | OSI-approved license present | present ↑ | 2 | existing validator (`validate/license.py`) | [stable] |
@@ -62,9 +62,26 @@ task; until then the numeric score is indicative only and the UI should lean on
 the band (§2) plus the individual signal breakdown rather than the raw number.
 
 ### Signal notes / caveats
-- **Signals 5 & 7 are gameable.** Account age and stars can be farmed
-  (`RED-TEAM.md` §5 scenario 2). They are weak positive evidence only; they must
-  never dominate the score. Cap their combined contribution.
+- **Signal 5 is NOT "does the maintainer have MFA."** MFA status is not
+  exposed by GitHub's public API for arbitrary users (only the authenticated
+  user about themselves, or an org owner about their own members), so it cannot
+  be measured at the store level. GitHub has also been *mandating* 2FA for all
+  code contributors (rollout through 2024), so it is converging on universal and
+  loses discriminating power regardless. We therefore measure the stronger,
+  *measurable* thing MFA is a proxy for: **cryptographic assurance on the
+  artifact itself** — signed commits/tags (`verification.verified`) and
+  signed/attested releases (§2a Tier B). This protects the exact thing an
+  account-takeover corrupts (the released bytes), not just login — the
+  hardware-key / smart-card model rather than the OTP model.
+- **Wording for the low end of Signal 5:** display as **"Unsigned / low identity
+  assurance"**, never a pejorative aimed at the person. A security score that
+  reads as an insult is dismissed as biased, fires on false positives (careful
+  devs who simply haven't adopted signing yet), and invites blowback for
+  publishing a judgement about named individuals. Measure the artifact, describe
+  the artifact — not the author.
+- **Signal 7 is gameable.** Stars/forks/installs can be farmed
+  (`RED-TEAM.md` §5 scenario 2). Weak positive evidence only; cap its
+  contribution so it can never dominate.
 - **Signal 1 is the most honest single lever** and the cheapest to implement —
   pinning is fully under the user's control and directly reduces the
   auto-update-hijack risk.
@@ -91,6 +108,79 @@ the band (§2) plus the individual signal breakdown rather than the raw number.
   (an update can change the maintainer story or trip the scanner).
 
 ---
+
+## 2a. Implementing every signal with (near-)zero maintainer burden
+
+Design constraint: **repository owners must not be required to make significant
+changes.** Signals are therefore grouped by how much owner action they need.
+The default is that an owner who does *nothing* still gets scored — they simply
+don't earn the signals that require action. Nothing here punishes inaction; it
+only rewards provenance.
+
+### Tier A — zero owner action (derived from data HACS already has)
+Signals 1, 2, 4, 6, 7, 8, 10 need **no maintainer involvement at all**. They are
+computed on the user's HA (or in the store-generator) from the GitHub API and
+store metadata HACS already fetches:
+
+| Signal | Where it comes from | Notes |
+| --- | --- | --- |
+| 1 pinned vs floating | user's HACS config | fully user-side |
+| 2 release vs branch HEAD | repo release data | already fetched |
+| 4 default/custom/source tier | `repositories.is_default` + source origin | already known |
+| 6 maintenance recency | commit/release timestamps | already fetched |
+| 7 popularity | store data (stars/forks/installs) | already fetched; gameable, low weight |
+| 8 OSI license | existing `validate/license.py` | already computed |
+| 10 archived / removed | repo attrs + `removed` list | already fetched |
+
+Implementation cost is on the score engine, not on any maintainer.
+
+### Tier B — the signal that needs owner action, made ~5 lines (integrity + identity)
+Signal 3 (integrity) and the reframed Signal 5 (identity assurance) are the only
+ones needing anything from owners. Make them cheap enough to be a copy-paste:
+
+1. **Drop-in release attestation (the "automated file they run").** HACS
+   publishes a documented workflow snippet / reusable workflow that owners add to
+   their existing release workflow. Using GitHub's build-provenance attestation
+   action (`actions/attest-build-provenance`, GA 2024 — *confirm exact name/args
+   against current GitHub docs at implementation time*):
+
+   ```yaml
+   # add to .github/workflows/release.yml
+   permissions:
+     id-token: write        # OIDC, for keyless signing
+     attestations: write
+     contents: write
+   steps:
+     # ... existing build/zip steps produce e.g. dist/my-card.zip ...
+     - uses: actions/attest-build-provenance@v1
+       with:
+         subject-path: dist/my-card.zip
+   ```
+
+   This is **keyless** (Sigstore + GitHub OIDC): the maintainer manages **no
+   keys, no secrets, no smart card** — the ephemeral signing identity is their
+   GitHub Actions run. That is the whole point for "no significant changes":
+   ~5 lines, zero key management. HACS verifies the attestation at download
+   (equivalent of `gh attestation verify <asset> --repo <owner/repo>`); a
+   verified attestation earns Signal 3 and the identity portion of Signal 5.
+
+2. **Signed commits/tags (already-"Verified" repos get it for free).** Many
+   serious maintainers already sign. GitHub exposes this via the commit/tag
+   `verification.verified` field (readable through the API HACS already uses), so
+   HACS can award identity-assurance credit with **zero owner action** for repos
+   that already sign — and the drop-in Action above covers those who don't sign
+   commits but will attest releases.
+
+3. **Fallback = graceful, not punitive.** An owner who adds nothing keeps
+   working exactly as today; their repo simply sits in a lower provenance band
+   until they opt in. This satisfies the "don't require significant changes"
+   constraint while giving a concrete, cheap upgrade path.
+
+### Optional: a one-command self-check for owners
+HACS can ship a tiny `hacs-provenance-check` helper (or a `workflow_dispatch`
+job) that a maintainer runs once to see their own would-be score and exactly
+which signals they're missing and the snippet to fix each — turning "improve
+your score" into a checklist rather than research.
 
 ## 3. Optional static analysis at install [PoC]
 
