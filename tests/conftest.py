@@ -96,6 +96,29 @@ def set_request_context(request: pytest.FixtureRequest):
     REQUEST_CONTEXT.set(request)
 
 
+@pytest.fixture(autouse=True)
+def use_upstream_self_repository(monkeypatch: pytest.MonkeyPatch):
+    """Point the self-repository back at upstream for the legacy fixture set.
+
+    The fork self-updates from SELF_REPOSITORY, but the recorded API fixtures
+    and snapshots all reference hacs/integration.
+    """
+    import custom_components.hacs.base
+    import custom_components.hacs.entity
+    import custom_components.hacs.repositories.integration
+    import custom_components.hacs.system_health
+    import custom_components.hacs.utils.data
+
+    for module in (
+        custom_components.hacs.base,
+        custom_components.hacs.entity,
+        custom_components.hacs.repositories.integration,
+        custom_components.hacs.system_health,
+        custom_components.hacs.utils.data,
+    ):
+        monkeypatch.setattr(module, "SELF_REPOSITORY", "hacs/integration")
+
+
 @pytest.fixture
 def connection():
     """Mock fixture for connection."""

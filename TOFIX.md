@@ -5,6 +5,35 @@ private repository support (see `docs/custom-store-sources.md`). Items marked
 **[existing]** are present in current `main`; items marked **[design]** must be
 handled as part of the new feature work.
 
+## Difficulty index
+
+Scale: **XS** = under half a day · **S** = half to one day · **M** = 1–3 days ·
+**L** = 3–7 days · **XL** = more than a week. Estimates assume one developer
+familiar with this codebase and include tests.
+
+| ID | Issue | Difficulty | Why |
+| --- | --- | --- | --- |
+| S1 | Zip-slip hardening | S | Port the existing upstream branch, add traversal tests |
+| S2 | Diagnostics redaction | XS | Extend one tuple in `diagnostics.py:80` + test |
+| S3 | Credential scoping / redirects | M | New `utils/auth.py`, host-matching rules, redirect handling, tests |
+| S4 | No tokens in URLs/logs | S | Audit call sites, sanitize error strings, add a regression test |
+| S5 | Source-list trust mitigations | M | Schema + size limits, ref pinning, import warnings; spans importer design |
+| S6 | Plaintext credentials docs | XS | Documentation only |
+| S7 | No credential echo in APIs | S | Keep secrets out of exported data; tests asserting absence |
+| S8 | Password selector UX | S | Options-flow selector + keep-existing-secret handling |
+| P1 | Options flow wipes options | XS | Merge with existing options on save + test |
+| P2 | Private repos end-to-end | L | PAT flow, auth on all download paths, release-asset/zipball API switch, many tests |
+| P3 | Startup purge vs imports | M | New persisted `source` field, purge logic, migration of stored data |
+| P4 | AppDaemon auto-enable (was: silent gating) | S | Enable category during import when a source lists appdaemon entries; log other skips |
+| P5 | Per-token rate limiting | L | Rework global disable into per-credential tracking; touches queue + status handling |
+| P6 | Repair issues for auth failures | M | New repair flows wired to source/repo auth errors |
+| P7 | Default-store / removed-list collisions | S | Precedence checks in importer + removed-list guard |
+| P8 | Dead code in config flow | XS | Delete unused inner coroutine |
+| P9 | Fork redirects (self-update, docs) | S | **In progress** — code redirect done on branch; remaining: fork release + branch cleanup |
+
+Rough total: the feature-critical path (P2 → S3 → P3 → importer with S5/P4/P7)
+is on the order of 2–3 weeks; the standalone XS/S fixes are a few days combined.
+
 ## Security
 
 ### S1. Zip extraction is not hardened against path traversal (zip-slip) — [existing]
@@ -99,9 +128,13 @@ refresh.
 
 ### P4. Silent category gating — [existing behavior, affects design]
 Entries for categories that are disabled at runtime (`python_script` without the
-component, `theme` without frontend themes, `appdaemon` without the option —
-`base.py:775-793`) are skipped. Must be logged clearly, or admins will report
-"my list entry never shows up" with no clue why.
+component, `theme` without frontend themes — `base.py:775-793`) are skipped and
+must be logged clearly, or admins will report "my list entry never shows up"
+with no clue why.
+**Resolved direction for AppDaemon:** when a configured store source lists
+`appdaemon` entries, the importer auto-enables the category
+(`enable_hacs_category(HacsCategory.APPDAEMON)`) instead of skipping — see
+`docs/custom-store-sources.md` §3.4.
 
 ### P5. Rate-limit handling is global, tokens are per-credential — [existing behavior]
 A GitHub rate-limit disables all of HACS
@@ -127,11 +160,19 @@ primary GitHub token.
 inner `_progress()` coroutine that is never invoked. Harmless with the current
 `progress_task` mechanism, but should be removed for clarity.
 
-### P9. Fork housekeeping — [existing]
-- Repository name contains typos ("GihtHubAuth"); fine for a fork, but the
-  `hacs.json`/`manifest.json` identity, update entity, and `hacs/integration`
-  self-registration (`HacsGitHubRepo.INTEGRATION`, `base.py:801-809`) still
-  point at upstream — decide whether the fork self-updates from upstream or
-  from this repo.
+### P9. Fork housekeeping — [existing, in progress]
+- ~~The update entity and docs links point at upstream.~~ Done on this branch:
+  the self-repository is now the `SELF_REPOSITORY` constant (`const.py`) used by
+  self-registration (`base.py`), the update/device entity (`entity.py`), post-
+  install reload logic (`repositories/integration.py`), stored-data restore
+  (`utils/data.py`), system health (`system_health.py`), and
+  `manifest.json`'s documentation/issue tracker links. Tests keep using the
+  recorded upstream fixtures via an autouse conftest override.
+- Remaining: the fork has tags but no GitHub *Releases* (forks don't copy
+  them) — the update entity cannot offer a new version until a release is
+  published on this repository. Publish releases here going forward.
+- Validation deep-links (`validate/*.py` `more_info`) still point at
+  hacs.xyz publisher documentation on purpose — those pages don't exist in
+  this repository; redirect them only if equivalent docs are added here.
 - `main` vs `master` both exist on the remote; pick one default to avoid
   confusion.

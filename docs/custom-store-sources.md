@@ -162,8 +162,13 @@ uses, and what must be passed where. File/line references are to this repo.
     `async_get_all_category_repositories` (`base.py:627-631`).
 - Category gating: entries whose category is not in `common.categories`
   (`set_active_categories`, `base.py:775`) are logged at INFO and skipped —
-  e.g. `python_script` when the component isn't loaded, `appdaemon` when the
-  option is off.
+  e.g. `python_script` when the component isn't loaded.
+  **Exception — AppDaemon:** when a configured source lists `appdaemon`
+  entries, the importer calls
+  `enable_hacs_category(HacsCategory.APPDAEMON)` (`base.py:417`) before
+  registering them, so a source listing AppDaemon apps makes the category
+  appear automatically without the gear-icon checkbox. The checkbox remains
+  as a manual override for the upstream store's AppDaemon section.
 
 ### 3.5 Content downloads (the private-repo prerequisite)
 

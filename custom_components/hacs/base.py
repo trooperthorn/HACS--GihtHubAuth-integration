@@ -37,14 +37,13 @@ from homeassistant.helpers.issue_registry import IssueSeverity, async_create_iss
 from homeassistant.loader import Integration
 from homeassistant.util import dt
 
-from .const import DOMAIN, TV, URL_BASE
+from .const import DOMAIN, SELF_REPOSITORY, TV, URL_BASE
 from .coordinator import HacsUpdateCoordinator
 from .data_client import HacsDataClient
 from .enums import (
     HacsCategory,
     HacsDisabledReason,
     HacsDispatchEvent,
-    HacsGitHubRepo,
     HacsStage,
     LovelaceMode,
 )
@@ -526,7 +525,7 @@ class HacsBase:
     ) -> None:
         """Register a repository."""
         if repository_full_name in self.common.skip:
-            if repository_full_name != HacsGitHubRepo.INTEGRATION:
+            if repository_full_name != SELF_REPOSITORY:
                 raise HacsExpectedException(f"Skipping {repository_full_name}")
 
         if repository_full_name == "home-assistant/core":
@@ -798,18 +797,18 @@ class HacsBase:
             return
 
         try:
-            repository = self.repositories.get_by_full_name(HacsGitHubRepo.INTEGRATION)
+            repository = self.repositories.get_by_full_name(SELF_REPOSITORY)
             should_recreate_entities = False
             if repository is None:
                 should_recreate_entities = True
                 await self.async_register_repository(
-                    repository_full_name=HacsGitHubRepo.INTEGRATION,
+                    repository_full_name=SELF_REPOSITORY,
                     category=HacsCategory.INTEGRATION,
                     default=True,
                 )
-                repository = self.repositories.get_by_full_name(HacsGitHubRepo.INTEGRATION)
+                repository = self.repositories.get_by_full_name(SELF_REPOSITORY)
             elif not self.status.startup:
-                self.log.error("Scheduling update of hacs/integration")
+                self.log.error("Scheduling update of %s", SELF_REPOSITORY)
                 self.queue.add(repository.common_update())
             if repository is None:
                 raise HacsException("Unknown error")
