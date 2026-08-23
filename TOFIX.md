@@ -1,0 +1,137 @@
+# TOFIX — Security & Product Issues
+
+Planned list of issues identified while designing the custom store sources /
+private repository support (see `docs/custom-store-sources.md`). Items marked
+**[existing]** are present in current `main`; items marked **[design]** must be
+handled as part of the new feature work.
+
+## Security
+
+### S1. Zip extraction is not hardened against path traversal (zip-slip) — [existing]
+`repositories/base.py:595-596` and `:681-697` call `zipfile.ZipFile.extractall()`
+without sanitizing member paths. A malicious archive containing `../` members or
+absolute paths could write outside the target directory (i.e., anywhere in
+`/config`). Upstream has an unmerged branch addressing this
+(`frenck/harden-release-zip-extraction`). Risk increases with this fork's
+feature set, since additional store sources widen where archives can come from.
+**Fix:** validate every member path resolves inside the destination before
+extraction (or cherry-pick/port the upstream hardening branch).
+
+### S2. Diagnostics redaction only covers the key `token` — [existing, worsens with design]
+`diagnostics.py:80` redacts only `("token",)`. The new `store_sources[].password`,
+`repository_credentials`, and any `username` fields would be exported in
+plaintext in diagnostics dumps that users routinely attach to public GitHub
+issues. **Fix:** extend the redaction tuple to include `password`, `username`,
+`store_sources`, and `repository_credentials` before the feature lands.
+
+### S3. Credential-forwarding across hosts / redirects — [design]
+Auth headers must be scoped to the host they belong to. Risks:
+- A per-repo GitHub credential must never be attached to a request to a
+  different host (e.g., a source list hosted elsewhere, or a `hacs.json`
+  pointing at a foreign download URL).
+- HTTP redirects: ensure the client does not re-send `Authorization` on a
+  cross-origin redirect (verify aiohttp behavior for the versions HA pins;
+  do not rely on it silently).
+**Fix:** the planned `utils/auth.py` helper must key credentials by host +
+repository and the download wrapper must disable auth on cross-host redirects.
+
+### S4. Tokens must never appear in URLs or logs — [design]
+`async_download_file` logs every URL at DEBUG (`base.py:686`) and embeds the URL
+in exception text (`base.py:719-721`), which surfaces in issue reports. All
+credentials must travel in headers only; never construct
+`https://user:pass@host/...` URLs. **Fix:** add a lint/test guard and keep the
+error messages URL-only.
+
+### S5. Store source files are remote code-installation instructions — [design]
+A compromised or malicious source list can point at repositories that install
+arbitrary Python into Home Assistant (same trust level as custom repositories,
+but now batched and refreshed automatically every 6 hours). Mitigations to
+implement:
+- admin-only configuration (options flow is already admin-gated; keep the
+  extended `hacs/repositories/add` fields behind `@websocket_api.require_admin`);
+- support and document `ref` pinning in the source format so entries can be
+  locked to a tag/sha;
+- log an explicit warning listing newly imported repositories on each refresh;
+- enforce a size limit and strict voluptuous schema when parsing the file.
+
+### S6. Credentials at rest are plaintext in `.storage` — [accepted risk, document]
+Config entry options live unencrypted in `.storage/core.config_entries`; this is
+standard HA practice (the existing HACS OAuth token is stored the same way), but
+the docs must tell users to use least-privilege fine-grained PATs (read-only,
+selected repos) rather than account passwords or classic tokens with broad
+scope.
+
+### S7. Websocket/API responses must not echo credentials — [design]
+`hacs/repositories/list` serializes repository data to the frontend
+(`websocket/repositories.py`). Whatever structure carries per-repo credentials
+must never be part of exported repository data (`utils/data.py`
+`EXPORTED_REPOSITORY_DATA`) or any websocket payload. **Fix:** keep credentials
+exclusively in config entry options, referenced at request time.
+
+### S8. Password field UX — [design]
+The options flow must use a password-type selector so credentials are masked in
+the UI, and reuse the stored value when the field is left unchanged (never
+render the current secret back into the form).
+
+## Product / Correctness
+
+### P1. Options flow replaces the whole options dict — [existing, blocks design]
+`HacsOptionsFlowHandler.async_step_user` saves with
+`async_create_entry(data={**user_input, "experimental": True})`
+(`config_flow.py:210`) — it discards any option key not present in the submitted
+form. Once `store_sources` / `repository_credentials` live in options, saving
+the basic options form would silently wipe them. **Fix:** merge with
+`self.config_entry.options` on save.
+
+### P2. Private repositories unsupported end-to-end — [existing, prerequisite]
+Two independent gaps (see `docs/custom-store-sources.md` §3.5):
+- The device-flow OAuth token is requested without `repo` scope, so the GitHub
+  API cannot see private repositories.
+- All content downloads (`raw.githubusercontent.com`, release assets, archives)
+  are performed unauthenticated; private repos 404 even with a valid token.
+
+### P3. Startup purge removes imported repositories — [existing behavior, blocks design]
+`base.py:885-895` unregisters non-default, non-installed repositories at
+startup. Source-imported repos must carry a persisted `source` marker (added to
+`EXPORTED_REPOSITORY_DATA`) and the purge must skip repos whose source is still
+configured — otherwise every restart empties the imported store until the next
+refresh.
+
+### P4. Silent category gating — [existing behavior, affects design]
+Entries for categories that are disabled at runtime (`python_script` without the
+component, `theme` without frontend themes, `appdaemon` without the option —
+`base.py:775-793`) are skipped. Must be logged clearly, or admins will report
+"my list entry never shows up" with no clue why.
+
+### P5. Rate-limit handling is global, tokens are per-credential — [existing behavior]
+A GitHub rate-limit disables all of HACS
+(`disable_hacs(HacsDisabledReason.RATE_LIMIT)`), but with per-repo/per-source
+tokens the limits are per-credential. One exhausted PAT should not take down
+the default store. **Fix:** scope rate-limit handling per token, or at minimum
+exclude credentialed sources from the global disable decision.
+
+### P6. Auth failures should trigger repairs, not hard disable — [design]
+A 401/403 on a source or individual repository should raise a HA repair issue
+pointing at the Configure dialog. `HacsDisabledReason.INVALID_TOKEN` (which
+starts reauth and disables HACS, `base.py:405-409`) must stay reserved for the
+primary GitHub token.
+
+### P7. Name collisions with the default store and removed-list — [design]
+- An entry also present in `data-v2.hacs.xyz` must not be double-registered;
+  default store wins, log and skip.
+- The upstream `removed` list (`base.py:952`) matches by full name; verify a
+  private/custom repo can't be knocked out by a same-named entry there.
+
+### P8. Dead code in config flow activation — [existing, cosmetic]
+`config_flow.py:84-88`: `_wait_for_activation`'s `finally` block defines an
+inner `_progress()` coroutine that is never invoked. Harmless with the current
+`progress_task` mechanism, but should be removed for clarity.
+
+### P9. Fork housekeeping — [existing]
+- Repository name contains typos ("GihtHubAuth"); fine for a fork, but the
+  `hacs.json`/`manifest.json` identity, update entity, and `hacs/integration`
+  self-registration (`HacsGitHubRepo.INTEGRATION`, `base.py:801-809`) still
+  point at upstream — decide whether the fork self-updates from upstream or
+  from this repo.
+- `main` vs `master` both exist on the remote; pick one default to avoid
+  confusion.
