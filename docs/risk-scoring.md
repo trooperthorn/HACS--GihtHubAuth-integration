@@ -73,12 +73,16 @@ the band (§2) plus the individual signal breakdown rather than the raw number.
   signed/attested releases (§2a Tier B). This protects the exact thing an
   account-takeover corrupts (the released bytes), not just login — the
   hardware-key / smart-card model rather than the OTP model.
-- **Wording for the low end of Signal 5:** display as **"Unsigned / low identity
-  assurance"**, never a pejorative aimed at the person. A security score that
-  reads as an insult is dismissed as biased, fires on false positives (careful
+- **Wording for the low end of Signal 5.** Informally this tier is nicknamed
+  **"code for funsies"** in design discussion — repos shipping unsigned,
+  unattested code with no identity assurance. **The string rendered in-product,
+  next to real maintainers' repos, stays neutral: "Unsigned / low identity
+  assurance".** Keep the two separate: a jokey label in design notes is
+  harmless, but the same label shipped on named individuals reads as an insult,
+  gets the whole score dismissed as biased, fires on false positives (careful
   devs who simply haven't adopted signing yet), and invites blowback for
-  publishing a judgement about named individuals. Measure the artifact, describe
-  the artifact — not the author.
+  publishing a judgement about people. Measure the artifact, describe the
+  artifact — not the author.
 - **Signal 7 is gameable.** Stars/forks/installs can be farmed
   (`RED-TEAM.md` §5 scenario 2). Weak positive evidence only; cap its
   contribution so it can never dominate.
