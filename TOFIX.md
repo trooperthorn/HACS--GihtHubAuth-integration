@@ -30,9 +30,83 @@ familiar with this codebase and include tests.
 | P7 | Default-store / removed-list collisions | S | Precedence checks in importer + removed-list guard |
 | P8 | Dead code in config flow | XS | Delete unused inner coroutine |
 | P9 | Fork redirects (self-update, docs) | S | **In progress** — code redirect done on branch; remaining: fork release + branch cleanup |
+| SEC1 | Release integrity verification (sign/checksum) | L | Publish + verify digests/signatures on release assets; the core defensive change (`RED-TEAM.md` §7) |
+| SEC2 | Default version pinning + explicit diffable updates | M | Default to installed ref; require user action w/ changelog to move versions |
+| SEC3 | Provenance score (stable signals) | M | Signals 1,2,4,6,7,8,10 from `docs/risk-scoring.md`; needs UI surface + "provenance ≠ safety" wording |
+| SEC4 | Provenance score (account/2FA signal) — **[PoC]** | M | Signal 5; needs GitHub API calls + validation it isn't gameable/noisy |
+| SEC5 | Score weight calibration — **[PoC]** | L | Label a good/bad corpus, tune weights; until done the number is indicative only |
+| SEC6 | Static-analysis scan at install — **[PoC]** | L | AST scanner (§3); must clear false-positive + false-confidence bar or be cut |
+| SEC7 | Tiered-trust UI (default/custom/source) | S | Visibly distinguish provenance tiers at install/update |
 
 Rough total: the feature-critical path (P2 → S3 → P3 → importer with S5/P4/P7)
 is on the order of 2–3 weeks; the standalone XS/S fixes are a few days combined.
+The security-hardening track (SEC1 → SEC2 → SEC3, then the [PoC] items) is a
+separate multi-week effort; **SEC1 is the highest-value single change** and
+gates an honest high provenance score.
+
+### Proof-of-Concept items
+
+These are **unproven** and must be prototyped and validated before being relied
+on or shipped as user-facing guarantees — do not treat their estimates as
+delivery commitments:
+
+- **SEC4** — account/2FA provenance signal: prove it adds signal without being
+  trivially gamed or too noisy.
+- **SEC5** — score-weight calibration: requires a labelled corpus; weights in
+  `docs/risk-scoring.md` are a starting point, not calibrated values.
+- **SEC6** — install-time static analysis: must establish an acceptable
+  false-positive rate on the existing default store, decide on-device vs.
+  server-side, and confirm it does not manufacture false confidence
+  (`docs/risk-scoring.md` §3). **Cut if the PoC fails these.**
+
+## Security hardening (distribution trust)
+
+Derived from the threat model in `RED-TEAM.md` and the scoring design in
+`docs/risk-scoring.md`.
+
+### SEC1. Release integrity verification — [design]
+HACS performs **no signing or checksum verification** on downloaded code
+(`RED-TEAM.md` §3; no `hashlib`/`sha256`/`signature` in the download path).
+**Fix:** publish and verify per-asset digests (min: SHA-256 pinned in metadata;
+better: Sigstore/cosign or maintainer GPG). Highest-value change; gates SEC3's
+"Strong provenance" band.
+
+### SEC2. Default version pinning + explicit updates — [design]
+Installs track "latest" and auto-update every 48h (`base.py:623`), so a hijacked
+release propagates without user action. **Fix:** default to the installed ref;
+require explicit, changelog-diffed user action to move versions.
+
+### SEC3. Provenance score (stable signals) — [design]
+Today HACS only *lists* repos and runs metadata/hygiene checks — and those run
+only in the publisher's CI (`validate/manager.py:52`, `repositories/base.py:858`
+gate on `system.action`), never on the user's machine, and never inspect code.
+**Fix:** compute the provenance score from the stable signals in
+`docs/risk-scoring.md` (pinning, release-vs-HEAD, default-store, maintenance,
+popularity, license, removed-list) and surface it at install and before update.
+**Must** carry the "provenance ≠ safety" framing (`docs/risk-scoring.md` §0).
+
+### SEC4. Provenance score — account/2FA signal — **[PoC]**
+Signal 5. Prototype whether maintainer account age / 2FA / org-ownership adds
+real signal without being gamed or noisy. Do not weight heavily until proven.
+
+### SEC5. Score weight calibration — **[PoC]**
+Weights in `docs/risk-scoring.md` are uncalibrated. Requires a labelled corpus
+of good/bad repositories. Until done, present bands + per-signal breakdown, not a
+precise number.
+
+### SEC6. Install-time static analysis — **[PoC]**
+The only proposed feature that makes HACS actually read package contents. AST
+scan for `eval`/`exec`/`subprocess`/`socket`/obfuscated blobs, advisory only,
+never a silent block (`docs/risk-scoring.md` §3). **Defeatable by design** —
+raises the bar against lazy payloads, not a malware gate. Prototype must clear
+false-positive rate on the current default store, settle on-device vs.
+server-side, and confirm it does not induce false confidence. **Cut if it
+fails these.**
+
+### SEC7. Tiered-trust UI — [design]
+Default-store, custom-repository, and custom-source-list repos carry very
+different curation but look identical today. **Fix:** visibly distinguish the
+tiers at install and update time.
 
 ## Security
 
