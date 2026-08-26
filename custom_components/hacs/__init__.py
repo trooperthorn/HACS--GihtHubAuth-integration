@@ -1,7 +1,7 @@
 """HACS gives you a powerful UI to handle downloads of all your custom needs.
 
 For more details about this integration, please refer to the documentation at
-https://hacs.xyz/
+https://github.com/trooperthorn/HACS--GihtHubAuth-integration
 """
 
 from __future__ import annotations

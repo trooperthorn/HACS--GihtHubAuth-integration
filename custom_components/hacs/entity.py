@@ -12,7 +12,8 @@ from homeassistant.helpers.update_coordinator import BaseCoordinatorEntity
 
 from .const import DOMAIN, HACS_SYSTEM_ID, NAME_SHORT
 from .coordinator import HacsUpdateCoordinator
-from .enums import HacsDispatchEvent, HacsGitHubRepo
+from .const import SELF_REPOSITORY
+from .enums import HacsDispatchEvent
 
 if TYPE_CHECKING:
     from .base import HacsBase
@@ -106,7 +107,7 @@ class HacsRepositoryEntity(BaseCoordinatorEntity[HacsUpdateCoordinator], HacsBas
     @property
     def device_info(self) -> dict[str, any]:
         """Return device information about HACS."""
-        if self.repository.data.full_name == HacsGitHubRepo.INTEGRATION:
+        if self.repository.data.full_name == SELF_REPOSITORY:
             return system_info(self.hacs)
 
         def _manufacturer():

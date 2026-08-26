@@ -10,7 +10,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
 from ..base import HacsBase
-from ..const import HACS_REPOSITORY_ID
+from ..const import HACS_REPOSITORY_ID, SELF_REPOSITORY
 from ..enums import HacsDisabledReason, HacsDispatchEvent
 from ..repositories.base import TOPIC_FILTER, HacsManifest, HacsRepository
 from .logger import LOGGER
@@ -318,6 +318,6 @@ class HacsData:
         if repository.data.installed:
             repository.data.first_install = False
 
-        if entry == HACS_REPOSITORY_ID:
+        if entry == HACS_REPOSITORY_ID or repository.data.full_name == SELF_REPOSITORY:
             repository.data.installed_version = self.hacs.version
             repository.data.installed = True

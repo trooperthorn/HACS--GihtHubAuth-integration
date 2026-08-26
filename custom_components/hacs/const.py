@@ -20,6 +20,10 @@ DEFAULT_CONCURRENT_BACKOFF_TIME = 1
 
 HACS_REPOSITORY_ID = "172733314"
 
+# The repository this fork self-updates from and links its documentation to.
+SELF_REPOSITORY = "trooperthorn/HACS--GihtHubAuth-integration"
+SELF_REPOSITORY_URL = f"https://github.com/{SELF_REPOSITORY}"
+
 HACS_ACTION_GITHUB_API_HEADERS = {
     "User-Agent": "HACS/action",
     "Accept": ACCEPT_HEADERS["preview"],
