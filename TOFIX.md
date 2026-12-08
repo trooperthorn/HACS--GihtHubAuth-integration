@@ -73,9 +73,15 @@ better: Sigstore/cosign or maintainer GPG). Highest-value change; gates SEC3's
 "Strong provenance" band.
 
 ### SEC2. Default version pinning + explicit updates — [design]
-Installs track "latest" and auto-update every 48h (`base.py:623`), so a hijacked
-release propagates without user action. **Fix:** default to the installed ref;
-require explicit, changelog-diffed user action to move versions.
+Installs track "latest". The recurring tasks only refresh metadata (every 6
+hours from the data server for default-store repositories, every 48 hours from
+GitHub for downloaded custom repositories, `base.py:620-628` and
+`base.py:994-1032`); they never download or install. The new release is then
+offered by the update entity, and one click, or an automation that calls
+`update.install`, installs it with no diff or changelog shown, so a hijacked
+release reaches every user who accepts a routine-looking update. **Fix:**
+default to the installed ref; require explicit, changelog-diffed user action to
+move versions.
 
 ### SEC3. Provenance score (stable signals) — [design]
 Today HACS only *lists* repos and runs metadata/hygiene checks — and those run
@@ -161,10 +167,13 @@ credentials must travel in headers only; never construct
 error messages URL-only.
 
 ### S5. Store source files are remote code-installation instructions — [design]
-A compromised or malicious source list can point at repositories that install
-arbitrary Python into Home Assistant (same trust level as custom repositories,
-but now batched and refreshed automatically every 6 hours). Mitigations to
-implement:
+A compromised or malicious source list can point at repositories whose code,
+once a user installs or updates them, runs as arbitrary Python inside Home
+Assistant. That is the same trust level as custom repositories, but batched,
+and the list is refreshed automatically every 6 hours, so new entries and new
+versions show up as install and update offers without anyone reviewing them.
+The refresh itself installs nothing; the risk is that one routine-looking click
+does. Mitigations to implement:
 - admin-only configuration (options flow is already admin-gated; keep the
   extended `hacs/repositories/add` fields behind `@websocket_api.require_admin`);
 - support and document `ref` pinning in the source format so entries can be

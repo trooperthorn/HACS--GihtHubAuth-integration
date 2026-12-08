@@ -88,7 +88,7 @@ the band (§2) plus the individual signal breakdown rather than the raw number.
   contribution so it can never dominate.
 - **Signal 1 is the most honest single lever** and the cheapest to implement —
   pinning is fully under the user's control and directly reduces the
-  auto-update-hijack risk.
+  update-hijack risk.
 - **Signal 3 is the real security boundary.** It is the only signal that speaks
   to authenticity of the bytes, and it does not exist yet — it depends on the
   integrity-verification work. Until integrity exists, this signal is always
@@ -229,7 +229,9 @@ only.
   the lowest-provenance path and must be scored accordingly (signal 4), with the
   source-list URL itself treated as root-shell-level trust.
 - Scores must appear at **install and before update**, not just in a details
-  pane, or the silent 48-hour auto-update (`base.py:623`) bypasses them.
+  pane. The recurring refreshes (`base.py:620-628`) only update metadata, but
+  the update they surface is installed with one click, so a score that is not
+  shown in that update prompt is bypassed.
 
 ---
 
