@@ -85,7 +85,7 @@ move versions.
 
 ### SEC3. Provenance score (stable signals) — [design]
 Today HACS only *lists* repos and runs metadata/hygiene checks — and those run
-only in the publisher's CI (`validate/manager.py:52`, `repositories/base.py:858`
+only in the publisher's CI (`validate/manager.py:52`, `repositories/base.py:876`
 gate on `system.action`), never on the user's machine, and never inspect code.
 **Fix:** compute the provenance score from the stable signals in
 `docs/risk-scoring.md` (pinning, release-vs-HEAD, default-store, maintenance,
@@ -135,15 +135,15 @@ tiers at install and update time.
 Values that a repository supplies about itself are joined into filesystem paths
 without any check, and `utils/validate.py` accepts any string for them:
 - the integration `domain` from `manifest.json` becomes
-  `custom_components/<domain>` (`repositories/integration.py:37-39`). Every
+  `custom_components/<domain>` (`repositories/integration.py:37-53`). Every
   update copies that directory to the temporary directory and then removes it
   with `shutil.rmtree` (`utils/backup.py:66-70`, called from
-  `repositories/base.py:951-953`), and uninstall removes it
-  (`repositories/base.py:777-829`);
+  `repositories/base.py:972-974`), and uninstall removes it
+  (`repositories/base.py:783-847`);
 - `persistent_directory` from `hacs.json` is joined onto that directory and
-  handed to the same copy-then-delete backup (`repositories/base.py:939-949`);
+  handed to the same copy-then-delete backup (`repositories/base.py:957-970`);
 - `filename` from `hacs.json` names the temporary archive
-  (`repositories/base.py:590`, `:675`) and, for templates, the file that
+  (`repositories/base.py:591`, `:681`) and, for templates, the file that
   uninstall removes.
 
 `is_safe` in `utils/path.py` only compares the literal path with the category
@@ -153,7 +153,7 @@ later release can change these values after a harmless version was installed,
 and the next update or uninstall then deletes a directory outside
 `custom_components`, up to the whole configuration directory. This is not
 zip-slip: CPython's `zipfile.ZipFile.extractall` already strips `..` and
-absolute member names (`repositories/base.py:595-596`, `:680-697`). The
+absolute member names (`repositories/base.py:596-598`, `:686-703`). The
 problem is that the extraction, backup and removal targets themselves are
 manifest-derived. Additional store sources raise the risk because they widen
 who can supply a manifest.
@@ -173,8 +173,14 @@ with `contained_path`. Regression tests live in
 `tests/repositories/test_manifest_path_containment.py`,
 `tests/utils/test_path_component.py` and
 `tests/utils/test_validate_path_fields.py`. A nested `persistent_directory`
-such as `data/cache` is now refused as well; supporting it would need a
-per-segment check, which can be added if a real repository needs it.
+such as `data/cache` is now refused as well. This is a deliberate divergence
+from upstream: the HACS publishing docs describe the key as a relative path
+inside the integration directory, so a third-party repository that uses a
+nested value will fail action validation, and installing or updating it
+stops with an error before the backup copies or deletes anything. Supporting
+nested values would need a per-segment check (each segment a safe component)
+in front of the existing containment check, which can be added if a real
+repository needs it.
 
 ### S2. Diagnostics redaction only covers the key `token` — [existing, worsens with design]
 `diagnostics.py:80` redacts only `("token",)`. The new `store_sources[].password`,

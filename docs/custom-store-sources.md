@@ -177,9 +177,9 @@ unauthenticated:
 
 | Call site | URL shape | Change |
 | --- | --- | --- |
-| `repositories/base.py:1357` (`get_documentation`) | `raw.githubusercontent.com/{repo}/{ref}/{file}` | pass `headers=auth_headers(repo)` |
-| `repositories/base.py:1386` (`get_hacs_json`) | same | same |
-| `repositories/integration.py:209` (manifest fetch) | same | same |
+| `repositories/base.py:1378` (`get_documentation`) | `raw.githubusercontent.com/{repo}/{ref}/{file}` | pass `headers=auth_headers(repo)` |
+| `repositories/base.py:1407` (`get_hacs_json`) | same | same |
+| `repositories/integration.py:241` (manifest fetch) | same | same |
 | `repositories/base.py:562` via `utils/url.py:17` (release asset) | `github.com/{repo}/releases/download/…` | private repos: switch to the asset API URL (`api.github.com/repos/{repo}/releases/assets/{id}`) with `Accept: application/octet-stream` + auth header; public repos keep the browser URL |
 | zip/tarball archive downloads (`utils/url.py::github_archive`) | `github.com/{repo}/archive/…` | private repos: `api.github.com/repos/{repo}/zipball/{ref}` + auth header |
 

@@ -19,7 +19,7 @@ execution to strangers.
 
 | Category | What lands on disk | When it executes | As what |
 | --- | --- | --- | --- |
-| Integration | Python into `custom_components/<domain>/` (`repositories/integration.py:38`) | next HA restart | the Home Assistant process (full host/network/secrets access) |
+| Integration | Python into `custom_components/<domain>/` (`repositories/integration.py:37-53`) | next HA restart | the Home Assistant process (full host/network/secrets access) |
 | Python script | Python into `python_scripts/` | on service call | HA's `python_script` sandbox (restricted, but still in-process) |
 | Theme | YAML into `themes/` | on frontend load | parsed by HA |
 | Dashboard/plugin | JS into `www/community/`, served at `/hacsfiles/` (`base.py:1111`) | in **every** browser that loads the dashboard | client-side JS in the HA origin (can call the HA API as the logged-in user) |
@@ -67,7 +67,7 @@ impersonate the server, owns the endpoint.*
 
 - **No code signing / no checksum.** `async_download_file` (`base.py:669`)
   fetches bytes over HTTPS and returns them; the zip download paths
-  (`repositories/base.py:555-699`) extract them directly. Nothing compares the
+  (`repositories/base.py:555-705`) extract them directly. Nothing compares the
   content against a maintainer-published digest. A single malicious release —
   or a MITM on a user whose TLS trust store is compromised (corporate proxy,
   rogue CA, a poisoned self-hosted mirror once custom sources exist) — is
@@ -87,11 +87,11 @@ impersonate the server, owns the endpoint.*
   installed describes where it is installed, and HACS joins those values into
   filesystem paths without checking them (`TOFIX.md` S1):
   - The integration `domain` from the repository's own `manifest.json` becomes
-    `custom_components/<domain>` (`repositories/integration.py:37-39`). That
+    `custom_components/<domain>` (`repositories/integration.py:37-53`). That
     directory is what every update backs up and replaces (`utils/backup.py:66-70`
     copies it to the temporary directory and then calls `shutil.rmtree` on it)
     and what uninstall deletes (`remove_local_directory`,
-    `repositories/base.py:777-829`). The only guard, `is_safe` in
+    `repositories/base.py:783-847`). The only guard, `is_safe` in
     `utils/path.py`, compares the literal string with the category root
     directories, so a domain containing `..` points above `custom_components`
     and passes. The domain is re-read from the latest release on every metadata
@@ -101,15 +101,15 @@ impersonate the server, owns the endpoint.*
     directory.
   - `persistent_directory` from `hacs.json` (any string,
     `utils/validate.py:54`) is joined onto the integration directory and handed
-    to the same copy-then-`rmtree` backup (`repositories/base.py:939-949`).
+    to the same copy-then-`rmtree` backup (`repositories/base.py:957-970`).
   - `filename` from `hacs.json` (any string, `utils/validate.py:50`) names the
-    temporary archive (`repositories/base.py:590`, `:675`), so `..` writes the
+    temporary archive (`repositories/base.py:591`, `:681`), so `..` writes the
     downloaded bytes outside the temporary directory. For templates it also
     names the file uninstall removes.
 - **Archive member names are not the gap.** CPython's
   `zipfile.ZipFile.extractall` already strips `..`, absolute and drive
   components from member names, so a crafted archive cannot write outside the
-  directory it is extracted into (`repositories/base.py:595-596`, `:680-697`).
+  directory it is extracted into (`repositories/base.py:596-598`, `:686-703`).
   Classic zip-slip is therefore not the risk here; the extraction directory
   itself being chosen by the manifest, as above, is.
 
@@ -235,7 +235,8 @@ security thought. But the *trust model* is "unsandboxed remote code execution
 authenticated only by a GitHub account and TLS, updated by one unreviewed
 click, with a central control plane." That is a legitimately large,
 under-appreciated risk. The most impactful defensive improvement a fork can
-make is **cryptographic integrity verification plus default version pinning** — everything else is secondary.
+make is **cryptographic integrity verification plus default version
+pinning**; everything else is secondary.
 
 _This document is a defensive threat model for the maintainers and users of this
 fork. It intentionally omits exploit code or step-by-step attacker tooling._
