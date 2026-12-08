@@ -11,6 +11,7 @@ from homeassistant.helpers.config_validation import url as url_validator
 import voluptuous as vol
 
 from ..const import LOCALE
+from .path import is_safe_path_component
 
 
 @dataclass
@@ -43,15 +44,32 @@ def _country_validator(values) -> list[str]:
     return countries
 
 
+def _path_component_validator(value: str) -> str:
+    """Accept a string only if it is a single, non-traversing path component.
+
+    HACS joins the integration domain, filename and persistent_directory onto
+    directories it manages, so a value such as "..", "/etc" or "a/b" could
+    redirect a write, a backup or a recursive delete outside that directory.
+    """
+    if not is_safe_path_component(value):
+        raise vol.Invalid(
+            f"Value '{value}' must be a single path component without '/', '\\' or '..'"
+        )
+    return value
+
+
+_PATH_COMPONENT = vol.All(str, _path_component_validator)
+
+
 HACS_MANIFEST_JSON_SCHEMA = vol.Schema(
     {
         vol.Optional("content_in_root"): bool,
         vol.Optional("country"): _country_validator,
-        vol.Optional("filename"): str,
+        vol.Optional("filename"): _PATH_COMPONENT,
         vol.Optional("hacs"): str,
         vol.Optional("hide_default_branch"): bool,
         vol.Optional("homeassistant"): str,
-        vol.Optional("persistent_directory"): str,
+        vol.Optional("persistent_directory"): _PATH_COMPONENT,
         vol.Optional("render_readme"): bool,
         vol.Optional("zip_release"): bool,
         vol.Required("name"): str,
@@ -63,7 +81,7 @@ INTEGRATION_MANIFEST_JSON_SCHEMA = vol.Schema(
     {
         vol.Required("codeowners"): list,
         vol.Required("documentation"): url_validator,
-        vol.Required("domain"): str,
+        vol.Required("domain"): _PATH_COMPONENT,
         vol.Required("issue_tracker"): url_validator,
         vol.Required("name"): str,
         vol.Required("version"): vol.Coerce(AwesomeVersion),
@@ -130,7 +148,7 @@ V2_COMMON_DATA_JSON_SCHEMA = {
 
 V2_INTEGRATION_DATA_JSON_SCHEMA = {
     **V2_COMMON_DATA_JSON_SCHEMA,
-    vol.Required("domain"): str,
+    vol.Required("domain"): _PATH_COMPONENT,
     vol.Required("manifest_name"): str,
 }
 

@@ -1,0 +1,9 @@
+{
+    "tests/repositories/test_manifest_path_containment.py::test_integration_refresh_keeps_domain_when_manifest_domain_is_unsafe": {
+        "https://api.github.com/repos/hacs/integration": 1,
+        "https://api.github.com/repos/hacs/integration/contents/custom_components/hacs/manifest.json": 1,
+        "https://api.github.com/repos/hacs/integration/contents/hacs.json": 1,
+        "https://api.github.com/repos/hacs/integration/git/trees/main": 1,
+        "https://api.github.com/repos/hacs/integration/releases": 1
+    }
+}

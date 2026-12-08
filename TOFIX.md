@@ -13,7 +13,7 @@ familiar with this codebase and include tests.
 
 | ID | Issue | Difficulty | Why |
 | --- | --- | --- | --- |
-| S1 | Zip-slip hardening | S | Port the existing upstream branch, add traversal tests |
+| S1 | Manifest-derived path components are not contained | S | Validate `domain`, `filename` and `persistent_directory` as single path components, contain every joined path under its root, add traversal tests |
 | S2 | Diagnostics redaction | XS | Extend one tuple in `diagnostics.py:80` + test |
 | S3 | Credential scoping / redirects | M | New `utils/auth.py`, host-matching rules, redirect handling, tests |
 | S4 | No tokens in URLs/logs | S | Audit call sites, sanitize error strings, add a regression test |
@@ -73,13 +73,19 @@ better: Sigstore/cosign or maintainer GPG). Highest-value change; gates SEC3's
 "Strong provenance" band.
 
 ### SEC2. Default version pinning + explicit updates — [design]
-Installs track "latest" and auto-update every 48h (`base.py:623`), so a hijacked
-release propagates without user action. **Fix:** default to the installed ref;
-require explicit, changelog-diffed user action to move versions.
+Installs track "latest". The recurring tasks only refresh metadata (every 6
+hours from the data server for default-store repositories, every 48 hours from
+GitHub for downloaded custom repositories, `base.py:620-628` and
+`base.py:994-1032`); they never download or install. The new release is then
+offered by the update entity, and one click, or an automation that calls
+`update.install`, installs it with no diff or changelog shown, so a hijacked
+release reaches every user who accepts a routine-looking update. **Fix:**
+default to the installed ref; require explicit, changelog-diffed user action to
+move versions.
 
 ### SEC3. Provenance score (stable signals) — [design]
 Today HACS only *lists* repos and runs metadata/hygiene checks — and those run
-only in the publisher's CI (`validate/manager.py:52`, `repositories/base.py:858`
+only in the publisher's CI (`validate/manager.py:52`, `repositories/base.py:876`
 gate on `system.action`), never on the user's machine, and never inspect code.
 **Fix:** compute the provenance score from the stable signals in
 `docs/risk-scoring.md` (pinning, release-vs-HEAD, default-store, maintenance,
@@ -125,15 +131,56 @@ tiers at install and update time.
 
 ## Security
 
-### S1. Zip extraction is not hardened against path traversal (zip-slip) — [existing]
-`repositories/base.py:595-596` and `:681-697` call `zipfile.ZipFile.extractall()`
-without sanitizing member paths. A malicious archive containing `../` members or
-absolute paths could write outside the target directory (i.e., anywhere in
-`/config`). Upstream has an unmerged branch addressing this
-(`frenck/harden-release-zip-extraction`). Risk increases with this fork's
-feature set, since additional store sources widen where archives can come from.
-**Fix:** validate every member path resolves inside the destination before
-extraction (or cherry-pick/port the upstream hardening branch).
+### S1. Manifest-derived path components are not contained [existing]
+Values that a repository supplies about itself are joined into filesystem paths
+without any check, and `utils/validate.py` accepts any string for them:
+- the integration `domain` from `manifest.json` becomes
+  `custom_components/<domain>` (`repositories/integration.py:37-53`). Every
+  update copies that directory to the temporary directory and then removes it
+  with `shutil.rmtree` (`utils/backup.py:66-70`, called from
+  `repositories/base.py:972-974`), and uninstall removes it
+  (`repositories/base.py:783-847`);
+- `persistent_directory` from `hacs.json` is joined onto that directory and
+  handed to the same copy-then-delete backup (`repositories/base.py:957-970`);
+- `filename` from `hacs.json` names the temporary archive
+  (`repositories/base.py:591`, `:681`) and, for templates, the file that
+  uninstall removes.
+
+`is_safe` in `utils/path.py` only compares the literal path with the category
+root directories, so a value containing `..` passes it. Because the domain and
+`hacs.json` are re-read from the latest release on every metadata refresh, a
+later release can change these values after a harmless version was installed,
+and the next update or uninstall then deletes a directory outside
+`custom_components`, up to the whole configuration directory. This is not
+zip-slip: CPython's `zipfile.ZipFile.extractall` already strips `..` and
+absolute member names (`repositories/base.py:596-598`, `:686-703`). The
+problem is that the extraction, backup and removal targets themselves are
+manifest-derived. Additional store sources raise the risk because they widen
+who can supply a manifest.
+**Fix:** reject `/`, `\`, `..`, `.`, empty and absolute values for `filename`,
+`persistent_directory` and `domain`, both at schema level (`utils/validate.py`)
+and when the values are read at runtime. Then resolve every path built from
+them and require it to sit under its expected root (`custom_components/`, the
+integration directory, the temporary directory, `custom_templates/`) before
+anything is written, copied or deleted. Port the upstream zip-extraction branch
+(`frenck/harden-release-zip-extraction`) only as defence in depth.
+**Status:** implemented. `utils/path.py` provides `is_safe_path_component` and
+`contained_path`; the hacs.json, manifest.json and data-server integration
+schemas use them; the integration domain is checked when it is read from the
+manifest and when it is restored from storage; and the archive, persistent
+directory, integration directory and single-file uninstall paths are built
+with `contained_path`. Regression tests live in
+`tests/repositories/test_manifest_path_containment.py`,
+`tests/utils/test_path_component.py` and
+`tests/utils/test_validate_path_fields.py`. A nested `persistent_directory`
+such as `data/cache` is now refused as well. This is a deliberate divergence
+from upstream: the HACS publishing docs describe the key as a relative path
+inside the integration directory, so a third-party repository that uses a
+nested value will fail action validation, and installing or updating it
+stops with an error before the backup copies or deletes anything. Supporting
+nested values would need a per-segment check (each segment a safe component)
+in front of the existing containment check, which can be added if a real
+repository needs it.
 
 ### S2. Diagnostics redaction only covers the key `token` — [existing, worsens with design]
 `diagnostics.py:80` redacts only `("token",)`. The new `store_sources[].password`,
@@ -161,10 +208,13 @@ credentials must travel in headers only; never construct
 error messages URL-only.
 
 ### S5. Store source files are remote code-installation instructions — [design]
-A compromised or malicious source list can point at repositories that install
-arbitrary Python into Home Assistant (same trust level as custom repositories,
-but now batched and refreshed automatically every 6 hours). Mitigations to
-implement:
+A compromised or malicious source list can point at repositories whose code,
+once a user installs or updates them, runs as arbitrary Python inside Home
+Assistant. That is the same trust level as custom repositories, but batched,
+and the list is refreshed automatically every 6 hours, so new entries and new
+versions show up as install and update offers without anyone reviewing them.
+The refresh itself installs nothing; the risk is that one routine-looking click
+does. Mitigations to implement:
 - admin-only configuration (options flow is already admin-gated; keep the
   extended `hacs/repositories/add` fields behind `@websocket_api.require_admin`);
 - support and document `ref` pinning in the source format so entries can be

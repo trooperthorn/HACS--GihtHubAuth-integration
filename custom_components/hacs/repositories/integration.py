@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.issue_registry import IssueSeverity, async_create_issue
 from homeassistant.loader import async_get_custom_components
 
-from ..const import DOMAIN
-from ..const import SELF_REPOSITORY
+from ..const import DOMAIN, SELF_REPOSITORY
 from ..enums import HacsCategory, HacsDispatchEvent, RepositoryFile
 from ..exceptions import AddonRepositoryException, HacsException
 from ..utils.decode import decode_content
 from ..utils.decorator import concurrent
 from ..utils.filters import get_first_directory_in_directory
 from ..utils.json import json_loads
+from ..utils.path import contained_path, is_safe_path_component
 from .base import HacsRepository
 
 if TYPE_CHECKING:
@@ -35,8 +35,30 @@ class HacsIntegrationRepository(HacsRepository):
 
     @property
     def localpath(self):
-        """Return localpath."""
-        return f"{self.hacs.core.config_path}/custom_components/{self.data.domain}"
+        """Return localpath.
+
+        The domain comes from the repository's own manifest, and this path is
+        what updates back up and remove and what uninstall deletes, so it must
+        stay inside custom_components. None means there is no safe local path,
+        which install and uninstall already treat as a failure.
+        """
+        try:
+            # A missing domain keeps the historical "<root>/None" placeholder.
+            return contained_path(
+                f"{self.hacs.core.config_path}/custom_components", f"{self.data.domain}"
+            )
+        except HacsException:
+            return None
+
+    def _domain_from_manifest(self, manifest: dict[str, Any]) -> str:
+        """Return the manifest domain, refusing one that is not a path component."""
+        domain = manifest["domain"]
+        if not is_safe_path_component(domain):
+            raise HacsException(
+                f"Invalid domain '{domain}' in {RepositoryFile.MAINIFEST_JSON}, "
+                "it must be a single path component"
+            )
+        return domain
 
     async def async_post_installation(self):
         """Run post installation steps."""
@@ -96,7 +118,7 @@ class HacsIntegrationRepository(HacsRepository):
             try:
                 self.integration_manifest = manifest
                 self.data.authors = manifest.get("codeowners", [])
-                self.data.domain = manifest["domain"]
+                self.data.domain = self._domain_from_manifest(manifest)
                 self.data.manifest_name = manifest.get("name")
                 self.data.config_flow = manifest.get("config_flow", False)
 
@@ -107,6 +129,10 @@ class HacsIntegrationRepository(HacsRepository):
                 self.hacs.log.error(
                     "Missing expected key '%s' in '%s'", exception, RepositoryFile.MAINIFEST_JSON
                 )
+            except HacsException as exception:
+                # The previous domain is kept, so the local path cannot move.
+                self.validate.errors.append(str(exception))
+                self.hacs.log.error("%s %s", self.string, exception)
 
         # Set local path
         self.content.path.local = self.localpath
@@ -136,7 +162,7 @@ class HacsIntegrationRepository(HacsRepository):
             try:
                 self.integration_manifest = manifest
                 self.data.authors = manifest.get("codeowners", [])
-                self.data.domain = manifest["domain"]
+                self.data.domain = self._domain_from_manifest(manifest)
                 self.data.manifest_name = manifest.get("name")
                 self.data.config_flow = manifest.get("config_flow", False)
 
@@ -147,6 +173,11 @@ class HacsIntegrationRepository(HacsRepository):
                 self.hacs.log.error(
                     "Missing expected key '%s' in '%s'", exception, RepositoryFile.MAINIFEST_JSON
                 )
+            except HacsException as exception:
+                # A later release must not move an installed integration's
+                # directory, so the previous domain is kept.
+                self.validate.errors.append(str(exception))
+                self.hacs.log.error("%s %s", self.string, exception)
 
         # Set local path
         self.content.path.local = self.localpath
