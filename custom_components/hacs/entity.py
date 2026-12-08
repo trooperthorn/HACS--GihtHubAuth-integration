@@ -10,9 +10,8 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import BaseCoordinatorEntity
 
-from .const import DOMAIN, HACS_SYSTEM_ID, NAME_SHORT
+from .const import DOMAIN, HACS_SYSTEM_ID, NAME_SHORT, SELF_REPOSITORY
 from .coordinator import HacsUpdateCoordinator
-from .const import SELF_REPOSITORY
 from .enums import HacsDispatchEvent
 
 if TYPE_CHECKING:

@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.issue_registry import IssueSeverity, async_create_issue
 from homeassistant.loader import async_get_custom_components
 
-from ..const import DOMAIN
-from ..const import SELF_REPOSITORY
+from ..const import DOMAIN, SELF_REPOSITORY
 from ..enums import HacsCategory, HacsDispatchEvent, RepositoryFile
 from ..exceptions import AddonRepositoryException, HacsException
 from ..utils.decode import decode_content
