@@ -14,7 +14,7 @@ from ..const import HACS_REPOSITORY_ID, SELF_REPOSITORY
 from ..enums import HacsDisabledReason, HacsDispatchEvent
 from ..repositories.base import TOPIC_FILTER, HacsManifest, HacsRepository
 from .logger import LOGGER
-from .path import is_safe
+from .path import is_safe, is_safe_path_component
 from .store import async_load_from_store, async_save_to_store
 
 EXPORTED_BASE_DATA = (
@@ -284,7 +284,18 @@ class HacsData:
         repository.data.topics = [
             topic for topic in repository_data.get("topics", []) if topic not in TOPIC_FILTER
         ]
-        repository.data.domain = repository_data.get("domain")
+        domain = repository_data.get("domain")
+        if domain is not None and not is_safe_path_component(domain):
+            # A value stored before manifest domains were validated must not
+            # reach path building; without a domain, uninstall refuses to run.
+            self.logger.warning(
+                "<HacsData async_restore_repository> Ignoring stored domain '%s' for %s, "
+                "it is not a single path component",
+                domain,
+                repository.data.full_name,
+            )
+            domain = None
+        repository.data.domain = domain
         repository.data.stargazers_count = repository_data.get(
             "stargazers_count"
         ) or repository_data.get("stars", 0)

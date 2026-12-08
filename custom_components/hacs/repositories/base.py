@@ -35,7 +35,7 @@ from ..utils.file_system import async_exists, async_remove, async_remove_directo
 from ..utils.filters import filter_content_return_one_of_type
 from ..utils.json import json_loads
 from ..utils.logger import LOGGER
-from ..utils.path import is_safe
+from ..utils.path import contained_path, is_safe
 from ..utils.queue_manager import QueueManager
 from ..utils.store import async_remove_store
 from ..utils.url import github_archive, github_release_asset
@@ -587,7 +587,8 @@ class HacsRepository:
                 return
 
             temp_dir = await self.hacs.hass.async_add_executor_job(tempfile.mkdtemp)
-            temp_file = f"{temp_dir}/{self.repository_manifest.filename}"
+            # filename comes from hacs.json; keep the archive inside temp_dir.
+            temp_file = contained_path(temp_dir, self.repository_manifest.filename)
 
             result = await self.hacs.async_save_file(temp_file, filecontent)
 
@@ -609,6 +610,9 @@ class HacsRepository:
                 return
 
             validate.errors.append(f"[{content['name']}] was not downloaded")
+        except HacsException as exception:
+            # Say why, so a refused hacs.json filename is visible in the log.
+            validate.errors.append(f"Download was not completed: {exception}")
         # lgtm [py/catch-base-exception] pylint: disable=broad-except
         except BaseException:
             validate.errors.append("Download was not completed")
@@ -672,7 +676,9 @@ class HacsRepository:
             raise HacsException(f"[{self}] Failed to download zipball")
 
         temp_dir = await self.hacs.hass.async_add_executor_job(tempfile.mkdtemp)
-        temp_file = f"{temp_dir}/{self.repository_manifest.filename}"
+        # filename comes from hacs.json (or is None, which keeps the historical
+        # "None" name); either way the archive must stay inside temp_dir.
+        temp_file = contained_path(temp_dir, f"{self.repository_manifest.filename}")
         result = await self.hacs.async_save_file(temp_file, filecontent)
         if not result:
             raise HacsException("Could not save ZIP file")
@@ -778,10 +784,12 @@ class HacsRepository:
         """Check the local directory."""
 
         try:
+            # file_name can come from hacs.json, so the file removed must stay
+            # inside the category directory.
             if self.data.category == "python_script":
-                local_path = f"{self.content.path.local}/{self.data.file_name}"
+                local_path = contained_path(self.content.path.local, f"{self.data.file_name}")
             elif self.data.category == "template":
-                local_path = f"{self.content.path.local}/{self.data.file_name}"
+                local_path = contained_path(self.content.path.local, f"{self.data.file_name}")
             elif self.data.category == "theme":
                 path = (
                     f"{self.hacs.core.config_path}/"
@@ -802,6 +810,12 @@ class HacsRepository:
             else:
                 local_path = self.content.path.local
 
+            if local_path is None:
+                # localpath returns None when a manifest-derived component
+                # would leave the managed directory.
+                self.logger.error("%s Has no safe local path, nothing removed", self.string)
+                return False
+
             if await async_exists(self.hacs.hass, local_path):
                 if not is_safe(self.hacs, local_path):
                     self.logger.error("%s Path %s is blocked from removal", self.string, local_path)
@@ -820,6 +834,10 @@ class HacsRepository:
                     "%s Presumed local content path %s does not exist", self.string, local_path
                 )
 
+        except HacsException as exception:
+            # Raised by contained_path before local_path is assigned.
+            self.logger.error("%s Refusing to remove content: %s", self.string, exception)
+            return False
         except (
             # lgtm [py/catch-base-exception] pylint: disable=broad-except
             BaseException
@@ -937,13 +955,16 @@ class HacsRepository:
         )
 
         if self.repository_manifest.persistent_directory:
-            if await async_exists(
-                self.hacs.hass,
-                f"{self.content.path.local}/{self.repository_manifest.persistent_directory}",
-            ):
+            # The backup copies this directory away and then deletes it, so a
+            # hacs.json value that leaves the integration directory aborts the
+            # install here, before anything is touched.
+            persistent_path = contained_path(
+                self.content.path.local, self.repository_manifest.persistent_directory
+            )
+            if await async_exists(self.hacs.hass, persistent_path):
                 persistent_directory = Backup(
                     hacs=self.hacs,
-                    local_path=f"{self.content.path.local}/{self.repository_manifest.persistent_directory}",
+                    local_path=persistent_path,
                     backup_path=tempfile.gettempdir() + "/hacs_persistent_directory/",
                 )
                 await self.hacs.hass.async_add_executor_job(persistent_directory.create)

@@ -164,6 +164,17 @@ them and require it to sit under its expected root (`custom_components/`, the
 integration directory, the temporary directory, `custom_templates/`) before
 anything is written, copied or deleted. Port the upstream zip-extraction branch
 (`frenck/harden-release-zip-extraction`) only as defence in depth.
+**Status:** implemented. `utils/path.py` provides `is_safe_path_component` and
+`contained_path`; the hacs.json, manifest.json and data-server integration
+schemas use them; the integration domain is checked when it is read from the
+manifest and when it is restored from storage; and the archive, persistent
+directory, integration directory and single-file uninstall paths are built
+with `contained_path`. Regression tests live in
+`tests/repositories/test_manifest_path_containment.py`,
+`tests/utils/test_path_component.py` and
+`tests/utils/test_validate_path_fields.py`. A nested `persistent_directory`
+such as `data/cache` is now refused as well; supporting it would need a
+per-segment check, which can be added if a real repository needs it.
 
 ### S2. Diagnostics redaction only covers the key `token` — [existing, worsens with design]
 `diagnostics.py:80` redacts only `("token",)`. The new `store_sources[].password`,
