@@ -83,14 +83,35 @@ impersonate the server, owns the endpoint.*
   any automation that calls `update.install`) installs it with no diff,
   changelog or signature check. A hijack therefore reaches every installed user
   who accepts what looks like a routine update.
-- **Zip extraction is not traversal-hardened** in the release-asset path
-  (`repositories/base.py:595-596`, `extractall()` with no member checks). A
-  crafted archive can write outside the target directory — see `TOFIX.md` S1.
-  The repo-zipball path (`:680-697`) is safer but still trusts the archive.
-- **Manifest-driven paths.** What gets written, and where, is partly driven by
-  the repo's own `hacs.json` / `manifest.json` (`content_in_root`, `filename`,
-  `content.path.*`). The thing being installed describes how it should be
-  installed.
+- **Manifest-derived path components are not contained.** The thing being
+  installed describes where it is installed, and HACS joins those values into
+  filesystem paths without checking them (`TOFIX.md` S1):
+  - The integration `domain` from the repository's own `manifest.json` becomes
+    `custom_components/<domain>` (`repositories/integration.py:37-39`). That
+    directory is what every update backs up and replaces (`utils/backup.py:66-70`
+    copies it to the temporary directory and then calls `shutil.rmtree` on it)
+    and what uninstall deletes (`remove_local_directory`,
+    `repositories/base.py:777-829`). The only guard, `is_safe` in
+    `utils/path.py`, compares the literal string with the category root
+    directories, so a domain containing `..` points above `custom_components`
+    and passes. The domain is re-read from the latest release on every metadata
+    refresh, so a later release can change it after the user installed a
+    harmless version: the next update or uninstall then deletes whatever
+    directory the new domain names, which can be the whole configuration
+    directory.
+  - `persistent_directory` from `hacs.json` (any string,
+    `utils/validate.py:54`) is joined onto the integration directory and handed
+    to the same copy-then-`rmtree` backup (`repositories/base.py:939-949`).
+  - `filename` from `hacs.json` (any string, `utils/validate.py:50`) names the
+    temporary archive (`repositories/base.py:590`, `:675`), so `..` writes the
+    downloaded bytes outside the temporary directory. For templates it also
+    names the file uninstall removes.
+- **Archive member names are not the gap.** CPython's
+  `zipfile.ZipFile.extractall` already strips `..`, absolute and drive
+  components from member names, so a crafted archive cannot write outside the
+  directory it is extracted into (`repositories/base.py:595-596`, `:680-697`).
+  Classic zip-slip is therefore not the risk here; the extraction directory
+  itself being chosen by the manifest, as above, is.
 
 ---
 
@@ -193,7 +214,8 @@ on TLS alone.
 - **Pin by default; make updates informed.** Default to the installed ref, and
   show a diff or changelog in the update prompt so that moving versions is a
   reviewed decision rather than a one-click routine.
-- **Fix zip-slip** (`TOFIX.md` S1) before shipping custom sources.
+- **Contain manifest-derived paths** (`TOFIX.md` S1) before shipping custom
+  sources, because custom sources widen who can supply a manifest.
 - **Harden the fork's new surface:** strict schema + size limits on source
   lists, `ref` pinning in the format, per-host credential scoping, no secrets
   in logs/diagnostics (`TOFIX.md` S2–S8), and an explicit confirmation that
